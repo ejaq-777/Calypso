@@ -1,4 +1,4 @@
-# Image Search and Filtering — Detailed Design Diagram
+# Image Search and Filtering (Detailed Design Diagram)
 
 Implementation-level view of the UI, application and persistence responsibilities. Functional components and modules are represented as UML classifiers, not literal object-oriented classes.
 
