@@ -509,31 +509,32 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
 
                                 <div className="navigation-result-heading">
                                     <h3>{img.originalName}</h3>
-
-                                    <button
-                                        onClick={() => {
-                                            setSelectedImage(img);
-                                            setCurrentView('warnings');
-                                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                                        }}
-                                        style={{ padding: '8px 16px', cursor: 'pointer', background: '#5e5e5e', color: '#fff', border: 'none', borderRadius: '4px' }}
-                                        >
-                                        Inspect Image
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            const url = '/api/images/file/' + img._id + '?download=true';
-                                            const link = document.createElement('a');
-                                            link.href = url;
-                                            link.download = img.originalName;
-                                            document.body.appendChild(link);
-                                            link.click();
-                                            document.body.removeChild(link);
-                                        }}
-                                        style={{padding: '8px 16px', cursor: 'pointer', background: '#5e5e5e', color: '#fff', border: 'none', borderRadius: '4px' }}
-                                        >
-                                        Download
-                                    </button>
+                                    <div style={{ display: 'flex', gap: '16px'}}>
+                                        <button
+                                            onClick={() => {
+                                                setSelectedImage(img);
+                                                setCurrentView('warnings');
+                                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                                            }}
+                                            style={{ padding: '8px 16px', cursor: 'pointer', background: '#5e5e5e', color: '#fff', border: 'none', borderRadius: '4px' }}
+                                            >
+                                            Inspect Image
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                const url = '/api/images/file/' + img._id + '?download=true';
+                                                const link = document.createElement('a');
+                                                link.href = url;
+                                                link.download = img.originalName;
+                                                document.body.appendChild(link);
+                                                link.click();
+                                                document.body.removeChild(link);
+                                            }}
+                                            style={{padding: '8px 16px', cursor: 'pointer', background: '#5e5e5e', color: '#fff', border: 'none', borderRadius: '4px' }}
+                                            >
+                                            Download
+                                        </button>
+                                    </div>
                                 </div>
                                 
                                 {hasCustomMatch ? (
