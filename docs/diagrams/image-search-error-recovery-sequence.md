@@ -1,4 +1,4 @@
-# Image Search and Filtering — Error and Recovery Sequence
+# Image Search and Filtering (Error and Recovery Sequence)
 
 ```mermaid
 sequenceDiagram
