@@ -9,7 +9,7 @@ sequenceDiagram
     participant W as WarningConfigModel
     participant DB as ImageModel / MongoDB
     User->>UI: Enter filename or change a filter
-    UI->>UI: Reset offset to 0; debounce 200 ms
+    UI->>UI: Reset offset to 0, debounce 200 ms
     par List request
         UI->>API: GET /api/images with criteria, limit, skip
         API->>S: parseImageSearch(query)

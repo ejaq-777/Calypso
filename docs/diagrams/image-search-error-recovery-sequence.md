@@ -24,10 +24,10 @@ sequenceDiagram
         else Zero matches
             DB-->>API: Empty list or zero count
             API-->>UI: HTTP 200
-            UI-->>User: No matching images; reset available
+            UI-->>User: No matching images, reset available
         else Search changes during request
             User->>UI: Change criteria again
-            UI->>UI: Abort previous request; reset offset
+            UI->>UI: Abort previous request, reset offset
             UI->>API: Request updated criteria
             Note over UI: Ignore cancelled responses
         end
