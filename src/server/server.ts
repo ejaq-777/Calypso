@@ -280,6 +280,7 @@ app.patch('/api/images/:id/metadata', async (req: Request, res: Response) => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   }
+});
 
 app.listen(PORT, () => {
   console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
