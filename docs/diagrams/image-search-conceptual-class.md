@@ -1,4 +1,4 @@
-# Image Search and Filtering — Conceptual Class Diagram
+# Image Search and Filtering (Conceptual Class Diagram)
 
 Problem-domain view: a user locates stored JPEG images by filename, privacy warning status and file size, and chooses an ordering. Matching records are grouped into pages. This model is independent of React and MongoDB.
 
