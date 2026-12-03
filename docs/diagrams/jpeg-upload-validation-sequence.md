@@ -1,5 +1,5 @@
 
-# JPEG Upload Validation — UML Sequence Diagram
+# JPEG Upload Validation (UML Sequence Diagram)
 
 This diagram documents the JPEG upload workflow implemented in `src/DropZone.tsx` and `src/server/server.ts`.
 

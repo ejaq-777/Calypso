@@ -8,6 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import { ImageModel } from './models/Image';
 import { WarningConfigModel } from './models/WarningConfig';
+import { parseImageSearch, buildImageSearchFilter, imageSearchSort, InvalidImageSearch } from './services/imageSearch';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -179,10 +180,13 @@ app.post('/api/images/upload', upload.single('image'), async (req: Request, res:
 // GET count of all stored image records
 app.get('/api/images/count', async (req: Request, res: Response) => {
   try {
-    const filter = await buildWarningsFilter(req.query.warningsOnly === 'true');
+    const options = parseImageSearch(req.query);
+    const warningFilter = await buildWarningsFilter(options.privacy !== 'all');
+    const filter = buildImageSearchFilter(options, warningFilter);
     const count = await ImageModel.countDocuments(filter);
     res.status(200).json({ count });
   } catch (error) {
+    if (error instanceof InvalidImageSearch) return res.status(400).json({ error: error.message });
     console.error('Error counting images:', error);
     res.status(500).json({ error: 'Failed to retrieve image count.' });
   }
@@ -194,15 +198,18 @@ app.get('/api/images', async (req: Request, res: Response) => {
     const limit = parseInt(req.query.limit as string) || 10;
     const skip = parseInt(req.query.skip as string) || 0;
 
-    const filter = await buildWarningsFilter(req.query.warningsOnly === 'true');
+    const options = parseImageSearch(req.query);
+    const warningFilter = await buildWarningsFilter(options.privacy !== 'all');
+    const filter = buildImageSearchFilter(options, warningFilter);
 
     const images = await ImageModel.find(filter, { data: 0 }) // Exclude the heavy binary buffer field
-      .sort({ createdAt: -1 })
+      .sort(imageSearchSort(options.sort))
       .skip(skip)
       .limit(limit);
 
     res.status(200).json(images);
   } catch (error) {
+    if (error instanceof InvalidImageSearch) return res.status(400).json({ error: error.message });
     console.error('Error fetching image list:', error);
     res.status(500).json({ error: 'Failed to retrieve image list.' });
   }
