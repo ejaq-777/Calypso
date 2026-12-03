@@ -39,10 +39,19 @@ const REMOVABLE_FIELDS = [
   'ISO', 'ExposureTime', 'FNumber'
 ];
 
+// CUSTOM WARNINGS FIELDS
+const formatTagValue = (val: unknown): string => {
+  if (val && typeof val === 'object' && 'rawValue' in val) {
+    return String((val as { rawValue: unknown }).rawValue ?? '');
+  }
+  return String(val ?? '');
+};
+
 export default function Warnings({
   setCurrentView,
   selectedImage,
-  setSelectedImage
+  setSelectedImage,
+  customFields
 }: PageProps) {
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
   const [removing, setRemoving] = useState(false);
@@ -106,6 +115,18 @@ export default function Warnings({
     });
   };
 
+  const customWarnings = customFields
+    .map((targetField) => {
+      const matchedKey = Object.keys(metadata).find(
+        (k) => k.toLowerCase() === targetField.toLowerCase()
+      );
+      if (!matchedKey) return null;
+      const val = metadata[matchedKey];
+      if (val === undefined || val === null || val === '') return null;
+      return { label: matchedKey, value: formatTagValue(val) };
+    })
+    .filter((entry): entry is { label: string; value: string } => entry !== null);
+
   const timestampWarnings = detectSensitiveFields(
     SENSITIVE_METADATA_FIELDS.timestamp
   );
@@ -121,7 +142,8 @@ export default function Warnings({
   const hasSensitiveMetadata =
     timestampWarnings.length > 0 ||
     deviceWarnings.length > 0 ||
-    identityWarnings.length > 0;
+    identityWarnings.length > 0 ||
+    customWarnings.length > 0;
   return (
     <div>
       <div style={{ position: 'fixed' }}>
@@ -132,15 +154,6 @@ export default function Warnings({
           {/* Navigation Buttons */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxWidth: '200px', margin: '20px auto'}}>
             <button 
-              onClick={() => {
-                setCurrentView('navigation'); 
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }} 
-              style={{ padding: '8px 16px', cursor: 'pointer', minWidth:'100px' }}
-              >
-              ← Back to Navigation
-            </button>
-            <button 
             onClick={() => {
               setCurrentView('App'); 
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -148,6 +161,15 @@ export default function Warnings({
             style={{ padding: '8px 16px', minWidth:'100px', cursor: 'pointer' }}
             >
               Go to Home / Scan
+            </button>
+            <button 
+              onClick={() => {
+                setCurrentView('navigation'); 
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }} 
+              style={{ padding: '8px 16px', cursor: 'pointer', minWidth:'100px' }}
+              >
+              ← Back to Navigation
             </button>
           </div>
       </div>
@@ -192,6 +214,22 @@ export default function Warnings({
               }}
             >
               <h3 style={{ margin: '0 0 10px 0' }}>{selectedImage.originalName}</h3>
+
+              {customWarnings.length > 0 && (
+                <div style={{ marginTop: '15px', color: '#ffc078' }}>
+                  <strong>⚠️ Custom Watchlist Metadata Detected</strong>
+                  <p>
+                    This image contains custom metadata fields from your watchlist.
+                  </p>
+                  <ul>
+                    {customWarnings.map(({ label, value }) => (
+                      <li key={label}>
+                        {label}: {value}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {selectedImage.location && selectedImage.location.latitude && (
                 <div style={{ marginTop: '15px', color: '#ffc078' }}>

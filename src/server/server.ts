@@ -7,6 +7,7 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { ImageModel } from './models/Image';
+import { WarningConfigModel } from './models/WarningConfig';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -24,6 +25,71 @@ mongoose
   .connect(MONGO_URI)
   .then(() => console.log(`[Calypso Server] Connected to local MongoDB at ${MONGO_URI}`))
   .catch((err) => console.error('[Calypso Server] MongoDB connection error:', err));
+
+// Helper to ensure a config document always exists in MongoDB
+async function getOrCreateConfig() {
+  let config = await WarningConfigModel.findOne({ key: 'default' });
+  if (!config) {
+    config = await WarningConfigModel.create({ key: 'default', customFields: [] });
+  }
+  return config;
+}
+
+// Helper to dynamically update the warning metadata based on watchlist config
+const DEFAULT_WATCHLIST_FIELDS = [
+  // Timestamp
+  'DateTime',
+  'DateTimeOriginal',
+  'DateTimeDigitized',
+  'CreateDate',
+  'ModifyDate',
+  'DateTimeCreated',
+  // Device
+  'Make',
+  'Model',
+  'Software',
+  'LensModel',
+  'BodySerialNumber',
+  'SerialNumber',
+  // Identity
+  'Artist',
+  'Copyright',
+  'OwnerName',
+  'CameraOwnerName',
+  'UserComment',
+];
+
+function addMetadataKeyConditions(orConditions: Record<string, any>[], rawKey: string) {
+  const trimmed = rawKey.trim();
+  if (!trimmed) return;
+
+  const keysToCheck = new Set<string>([trimmed, trimmed.toLowerCase()]);
+  for (const key of keysToCheck) {
+    orConditions.push({ [`metadata.${key}`]: { $exists: true, $nin: [null, ''] } });
+    // Also handle exiftool object values that store the value under `.rawValue`
+    orConditions.push({ [`metadata.${key}.rawValue`]: { $exists: true, $nin: [null, ''] } });
+  }
+}
+
+async function buildWarningsFilter(warningsOnly: boolean) {
+  if (!warningsOnly) return {};
+
+  const config = await WarningConfigModel.findOne({ key: 'default' });
+  const customFields: string[] = Array.isArray(config?.customFields)
+    ? config.customFields
+    : [];
+
+  const orConditions: Record<string, any>[] = [
+    { 'location.latitude': { $exists: true, $ne: null } },
+    { 'location.longitude': { $exists: true, $ne: null } },
+  ];
+
+  for (const field of [...DEFAULT_WATCHLIST_FIELDS, ...customFields]) {
+    addMetadataKeyConditions(orConditions, field);
+  }
+
+  return { $or: orConditions };
+}
 
 // POST Image upload and metadata extraction route
 app.post('/api/images/upload', upload.single('image'), async (req: Request, res: Response) => {
@@ -113,12 +179,7 @@ app.post('/api/images/upload', upload.single('image'), async (req: Request, res:
 // GET count of all stored image records
 app.get('/api/images/count', async (req: Request, res: Response) => {
   try {
-    const warningsOnly = req.query.warningsOnly === 'true';
-    const filter: any = {};
-    if (warningsOnly) {
-      filter['location'] = { $exists: true, $ne: null };
-    }
-
+    const filter = await buildWarningsFilter(req.query.warningsOnly === 'true');
     const count = await ImageModel.countDocuments(filter);
     res.status(200).json({ count });
   } catch (error) {
@@ -130,16 +191,10 @@ app.get('/api/images/count', async (req: Request, res: Response) => {
 // GET list the latest stored images/metadata records
 app.get('/api/images', async (req: Request, res: Response) => {
   try {
-    const warningsOnly = req.query.warningsOnly === 'true';
     const limit = parseInt(req.query.limit as string) || 10;
     const skip = parseInt(req.query.skip as string) || 0;
 
-    // Build the dynamic MongoDB query filter
-    const filter: any = {};
-    if (warningsOnly) {
-      // Find documents where location data exists and is not null/undefined
-      filter['location'] = { $exists: true, $ne: null };
-    }
+    const filter = await buildWarningsFilter(req.query.warningsOnly === 'true');
 
     const images = await ImageModel.find(filter, { data: 0 }) // Exclude the heavy binary buffer field
       .sort({ createdAt: -1 })
@@ -168,6 +223,7 @@ app.get('/api/images/file/:id', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to retrieve image.' });
   }
 });
+
 // Remove selected metadata from a stored JPEG
 app.patch('/api/images/:id/metadata', async (req: Request, res: Response) => {
   let tempDir: string | undefined;
@@ -279,6 +335,45 @@ app.patch('/api/images/:id/metadata', async (req: Request, res: Response) => {
     if (tempDir) {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
+  }
+});
+
+// GET saved custom warning fields from MongoDB
+app.get('/api/settings/warnings', async (_req: Request, res: Response) => {
+  try {
+    const config = await getOrCreateConfig();
+    res.status(200).json({ customFields: config.customFields });
+  } catch (error) {
+    console.error('Error fetching warning settings:', error);
+    res.status(500).json({ error: 'Failed to load custom warning fields.' });
+  }
+});
+
+app.put('/api/settings/warnings', async (req: Request, res: Response) => {
+  try {
+    const rawFields = Array.isArray(req.body?.customFields) ? req.body.customFields : [];
+
+    const seen = new Set<string>();
+    const cleanedFields: string[] = [];
+    for (const item of rawFields) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        cleanedFields.push(trimmed);
+      }
+    }
+
+    const config = await getOrCreateConfig();
+    config.customFields = cleanedFields;
+    await config.save();
+
+    res.status(200).json({ customFields: config.customFields });
+  } catch (error) {
+    console.error('Error saving warning settings:', error);
+    res.status(500).json({ error: 'Failed to save custom warning fields.' });
   }
 });
 

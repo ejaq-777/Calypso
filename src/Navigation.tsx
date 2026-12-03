@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { type PageProps, type ImageRecord } from './types';
 import { useImageCount } from './useImageCount';
 
-export default function Navigation({ setCurrentView, warningsOnly, setWarningsOnly, setSelectedImage }: PageProps) {
+export default function Navigation({ setCurrentView, warningsOnly, setWarningsOnly, setSelectedImage, customFields, setCustomFields, }: PageProps) {
     const [images, setImages] = useState<ImageRecord[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
 
     // Total images in MongoDB
-    const { count, loading: countLoading } = useImageCount(warningsOnly);
+    const { count, loading: countLoading } = useImageCount(warningsOnly, customFields);
 
     // MongoDB 10 images list
     const [skip, setSkip] = useState<number>(0);
@@ -31,7 +31,78 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
             setError('Could not load image metadata.');
             setLoading(false);
         });
-    }, [warningsOnly, skip]);
+    }, [warningsOnly, skip, customFields]);
+
+    const DEFAULT_WATCHLIST_FIELDS = [
+        'DateTime', 'DateTimeOriginal', 'DateTimeDigitized',
+        'CreateDate', 'ModifyDate', 'DateTimeCreated',
+        'Make', 'Model', 'Software', 'LensModel',
+        'BodySerialNumber', 'SerialNumber',
+        'Artist', 'Copyright', 'OwnerName',
+        'CameraOwnerName', 'UserComment',
+    ];
+
+    const hasFieldValue = (meta: Record<string, any> | undefined, fieldName: string): boolean => {
+        if (!meta) return false;
+        const matchedKey = Object.keys(meta).find(
+            (k) => k.toLowerCase() === fieldName.trim().toLowerCase()
+        );
+        if (!matchedKey) return false;
+        const val = meta[matchedKey];
+        if (val === undefined || val === null || val === '') return false;
+        if (typeof val === 'object' && 'rawValue' in val) {
+            return val.rawValue !== undefined && val.rawValue !== null && val.rawValue !== '';
+        }
+        return true;
+    };
+
+    // CUSTOM WARNING FIELDS
+    const [newFieldInput, setNewFieldInput] = useState('');
+    const [isSaving, setIsSaving] = useState(false);
+
+    const saveCustomFieldsToDb = async (updatedList: string[]) => {
+        setIsSaving(true);
+        try {
+        const res = await fetch(`/api/settings/warnings`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ customFields: updatedList }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data.customFields)) {
+            setCustomFields(data.customFields);
+        }
+        } catch (err) {
+        console.error('Failed to save custom warning fields:', err);
+        } finally {
+        setIsSaving(false);
+        }
+    };
+
+  const handleAddField = async () => {
+    const trimmed = newFieldInput.trim();
+    if (!trimmed) return;
+    if (customFields.some((f) => f.toLowerCase() === trimmed.toLowerCase())) {
+      setNewFieldInput('');
+      return;
+    }
+    setNewFieldInput('');
+    await saveCustomFieldsToDb([...customFields, trimmed]);
+  };
+
+  const handleRemoveField = async (target: string) => {
+    await saveCustomFieldsToDb(customFields.filter((f) => f !== target));
+  };
+
+  useEffect(() => {
+  if (!countLoading && count > 0 && skip >= count) {
+    const lastPageSkip = Math.floor((count - 1) / limit) * limit;
+    setSkip(lastPageSkip);
+  } else if (!countLoading && count === 0 && skip !== 0) {
+    setSkip(0);
+  }
+}, [count, countLoading, skip, limit]);
 
     return (
         <div>
@@ -40,7 +111,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                 <p>Metadata Privacy</p>
                 <p>Manager</p>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxWidth: '200px', margin: '20px auto' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxWidth: '160px', margin: '20px auto' }}>
                     <button onClick={() => {
                         setCurrentView('App'); 
                         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -51,8 +122,28 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     </button>
                 </div>
 
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxWidth: '160px', textAlign: 'left', margin: '50px 0', border: '1px solid #555' }}>
+                    <fieldset style={{ border: 'none' }}>
+                        <legend style={{ color: '#ccc'}}>Filter Options</legend>
+                        <label style={{ display: 'flex', alignItems: 'flex-start', cursor: 'pointer' }}>
+                            <input
+                                type="checkbox"
+                                checked={warningsOnly}
+                                onChange={(e) => {
+                                    setWarningsOnly(e.target.checked);
+                                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                                }}
+                                style={{ flexShrink: '0', margin: '8px 8px 0 8px', cursor: 'pointer' }}
+                            />
+                            <span>
+                                Display only warnings
+                            </span>
+                        </label>
+                    </fieldset>
+                </div>
+
                 {/* 10 items per page */}
-                    <div style={{ display: 'flex', flexDirection:'column', gap: '15px', marginTop: '80px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', flexDirection:'column', gap: '15px', alignItems: 'center', position: 'fixed', marginLeft: '20px', bottom: '60px' }}>
                         <button
                         onClick={() => setSkip((prev) => Math.max(prev - limit, 0))}
                         disabled={skip === 0 || loading}
@@ -95,28 +186,102 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                 <p>Select a file to inspect:</p>
 
                 <section style={{
-                    marginRight: '200px',
+                    //marginRight: '200px',
                     marginTop: '40px',
                     textAlign: 'center'
                 }}>
                     <h2>JPEG Scan Results</h2>
-                    <div style={{ textAlign: 'left', margin: '5px 0', border: '1px solid #555', padding: '5px' }}>
-                        <fieldset style={{ border: 'none' }}>
-                        <legend style={{ color: '#ccc'}}>Filter Options</legend>
-                        <label style={{ cursor: 'pointer' }}>
-                            <input
-                            type="checkbox"
-                            checked={warningsOnly}
-                            onChange={(e) => {
-                                setWarningsOnly(e.target.checked);
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                            }}
-                            style={{ marginRight: '8px' }}
-                            />
-                            Display warnings only
-                        </label>
-                        </fieldset>
+                    
+                </section>
+
+                <section
+                    style={{
+                    marginTop: '30px',
+                    padding: '20px',
+                    border: '1px solid #333',
+                    borderRadius: '8px',
+                    background: '#1e1e1e',
+                    textAlign: 'left',
+                    }}
+                >
+                    <h3 style={{ marginTop: 0 }}>Customize Metadata Warnings</h3>
+                    <p style={{ color: '#aaa', fontSize: '14px' }}>
+                    Add metadata tags to flag during inspection (e.g., <code>GPSLatitude</code>, <code>LensSerialNumber</code>, <code>Artist</code>).
+                    </p>
+
+                    <div style={{ display: 'flex', gap: '10px', marginBottom: '15px' }}>
+                    <input
+                        type="text"
+                        value={newFieldInput}
+                        placeholder="Enter metadata tag..."
+                        onChange={(e) => setNewFieldInput(e.target.value)}
+                        onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddField();
+                        }
+                        }}
+                        style={{
+                        flex: 1,
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        border: '1px solid #444',
+                        background: '#111',
+                        color: 'white',
+                        }}
+                    />
+                    <button
+                        type="button"
+                        onClick={handleAddField}
+                        disabled={isSaving}
+                        style={{ padding: '8px 16px', cursor: 'pointer' }}
+                    >
+                        {isSaving ? 'Saving...' : 'Add'}
+                    </button>
                     </div>
+
+                    {customFields.length === 0 ? (
+                    <p style={{ color: '#777', fontSize: '13px', margin: 0 }}>
+                        No custom metadata warnings configured yet.
+                    </p>
+                    ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {customFields.map((field) => (
+                        <span
+                            key={field}
+                            style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '4px 10px',
+                            borderRadius: '16px',
+                            background: '#2d1f13',
+                            border: '1px solid #ffa94d',
+                            color: '#ffc078',
+                            fontSize: '13px',
+                            }}
+                        >
+                            {field}
+                            <button
+                            type="button"
+                            onClick={() => handleRemoveField(field)}
+                            disabled={isSaving}
+                            aria-label={`Remove ${field}`}
+                            style={{
+                                background: 'none',
+                                border: 'none',
+                                color: '#ffc078',
+                                cursor: 'pointer',
+                                padding: 0,
+                                fontWeight: 'bold',
+                            }}
+                            >
+                            ×
+                            </button>
+                        </span>
+                        ))}
+                    </div>
+                    )}
                 </section>
                 
                 <section style={{
@@ -125,7 +290,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     textAlign: 'left'
                 }}>
                     
-                    <p>Showing recent files stored in MongoDB:</p>
+                    <p>Showing recent files stored in database:</p>
 
                     {loading && <p>Loading scan results...</p>}
                     {error && <p style={{ color: '#ff6b6b' }}>{error}</p>}
@@ -137,10 +302,12 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     <div style={{ display: 'grid', gap: '15px', marginTop: '20px' }}>
                         {images.map((img) => {
                         const hasLocation = img.location; //&& img.location.latitude && img.location.longitude;
-                         const hasCameraInfo = img.metadata && (img.metadata.make || img.metadata.model);
+                        const hasCameraInfo = img.metadata && (img.metadata.make || img.metadata.model);
                         // hasWarnings check expands as we get through more metadata fields
                         const hasWarnings = hasLocation || hasCameraInfo;
-                        const hasSecondaryWarnings = img.metadata && (img.metadata.dateTimeOriginal || img.metadata.fileCreateDate);
+                        const hasSecondaryWarnings = DEFAULT_WATCHLIST_FIELDS.some((field) => hasFieldValue(img.metadata, field));
+                            //img.metadata && (img.metadata.dateTimeOriginal || img.metadata.fileCreateDate);
+                        const hasCustomMatch = customFields.some((field) => hasFieldValue(img.metadata, field));
                         return (
                             <div
                                 key={img._id}
@@ -167,6 +334,12 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                                     </button>
                                 </div>
                                 
+                                {hasCustomMatch ? (
+                                    <p style={{ color: '#ffa94d', margin: '0 0 10px 0' }}>
+                                    ⚠️ Custom watchlist metadata detected
+                                    </p>
+                                ) : null}
+                                
                                 {hasWarnings ? (
                                     <p style={{ color: '#f36565', margin: '0 0 10px 0' }}>
                                     Warning: Potential sensitive metadata detected
@@ -179,7 +352,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                                     </p>
                                 ) : null}
 
-                                {!hasWarnings && !hasSecondaryWarnings ? (
+                                {!hasWarnings && !hasSecondaryWarnings && !hasCustomMatch ? (
                                     <p style={{ color: '#51cf66', margin: '0 0 10px 0' }}>
                                     ✓ No sensitive metadata detected
                                     </p>

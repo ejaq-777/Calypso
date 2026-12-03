@@ -6,9 +6,9 @@ import DropZone from './DropZone'
 import { type PageProps } from './types';
 import { useImageCount } from './useImageCount';
 
-function App({ setCurrentView, warningsOnly, setWarningsOnly }: PageProps) {
+function App({ setCurrentView, warningsOnly, setWarningsOnly, customFields }: PageProps) {
   
-  const { count, loading: loadingCount, refreshCount } = useImageCount(warningsOnly);
+  const { count, loading: loadingCount, refreshCount } = useImageCount(warningsOnly, customFields);
 
   return (
     <>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 
-export function useImageCount(warningsOnly: boolean) {
+export function useImageCount(warningsOnly: boolean, customFields: string[] = []) {
   const [count, setCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -16,7 +16,7 @@ export function useImageCount(warningsOnly: boolean) {
     } finally {
       setLoading(false);
     }
-  }, [warningsOnly]);
+  }, [warningsOnly, customFields]);
 
   // Automatically fetch on mount or when warningsOnly changes
   useEffect(() => {

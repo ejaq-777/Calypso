@@ -4,6 +4,8 @@ export interface PageProps {
   setWarningsOnly: (value: boolean) => void;
   selectedImage: ImageRecord | null;
   setSelectedImage: (img: ImageRecord | null) => void;
+  customFields: string[];
+  setCustomFields: (fields: string[]) => void;
 }
 
 export interface ImageRecord {
