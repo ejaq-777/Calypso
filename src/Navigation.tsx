@@ -267,17 +267,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
             <div className="navigation-content">
 
                 <h1>Navigation</h1>
-
-                <p>Select a file to inspect:</p>
-
-                <section style={{
-                    //marginRight: '200px',
-                    marginTop: '40px',
-                    textAlign: 'center'
-                }}>
-                    <h2>JPEG Scan Results</h2>
-                    
-                </section>
+                <p>Search and filter metadata in images</p>
 
                 <section aria-label="Search and filter images" className="navigation-panel navigation-search-panel">
                     <div className="navigation-search-header">
@@ -480,8 +470,15 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     </div>
                 </details>
 
+                <section style={{
+                    marginTop: '30px',
+                    textAlign: 'center',
+                }}>
+                    <h2>JPEG Scan Results</h2>
+                </section>
+
                 <section className="navigation-results" aria-label="Matching images">
-                    <p role="status">{loading ? 'Loading scan results...' : error ? 'Results unavailable' : `${count} matching ${count === 1 ? 'image' : 'images'} in database`}</p>
+                    <p role="status">{loading ? 'Loading scan results...' : error ? 'Results unavailable' : `${count} matching ${count === 1 ? 'image' : 'images'} in database. Click a button on the right to inspect the file:`}</p>
                     {error && <p role="alert" style={{ color: '#ff6b6b' }}>{error} <button type="button" onClick={() => setRetry((n) => n + 1)}>Retry</button></p>}
                     {!loading && !error && images.length === 0 && (
                         <p className="navigation-empty">No matching images. Try another filename, reset the filters, or upload a JPEG on the Home page.</p>
