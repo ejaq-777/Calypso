@@ -1,0 +1,92 @@
+/* Navigation-specific presentation; no shared screen styles are changed. */
+.navigation-content {
+  padding: 50px 24px 32px 200px;
+  color: white;
+  text-align: center;
+}
+
+.navigation-panel {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 16px 0;
+  padding: 18px 20px;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: #1e1e1e;
+  text-align: left;
+}
+
+.navigation-panel h3 {
+  margin: 0 0 12px;
+  color: #f3f4f6;
+}
+
+.navigation-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+}
+
+.navigation-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.navigation-batch-panel {
+  border-color: #795044;
+}
+
+.navigation-batch-note {
+  color: #cbb9b0;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.navigation-batch-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.navigation-danger-button {
+  padding: 8px 14px;
+  border: 1px solid #a35353;
+  border-radius: 6px;
+  background: #850000;
+  color: #fff;
+  cursor: pointer;
+}
+
+.navigation-danger-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.navigation-results {
+  text-align: left;
+  margin-top: 20px;
+}
+
+.navigation-result-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.navigation-result-heading h3 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.navigation-empty {
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: #1e1e1e;
+}

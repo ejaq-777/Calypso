@@ -1,39 +1,79 @@
 import { useEffect, useState } from 'react';
+import './Navigation.css';
 import { type PageProps, type ImageRecord } from './types';
-import { useImageCount } from './useImageCount';
+import { imageSearchParams, type PrivacyFilter, type SizeFilter, type ImageSort } from './imageSearch';
 
 export default function Navigation({ setCurrentView, warningsOnly, setWarningsOnly, setSelectedImage, customFields, setCustomFields, }: PageProps) {
     const [images, setImages] = useState<ImageRecord[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
+
     const [clearingCustomFromAll, setClearingCustomFromAll] = useState(false);
     const [strippingAllFromFiles, setStrippingAllFromFiles] = useState(false);
-
-    // Total images in MongoDB
-    const { count, loading: countLoading, refreshCount } = useImageCount(warningsOnly, customFields);
-
-    // MongoDB 10 images list
-    const [skip, setSkip] = useState<number>(0);
+    const [batchError, setBatchError] = useState<string | null>(null);
+    const [count, setCount] = useState(0);
+    const [search, setSearch] = useState('');
+    const [clearOnly, setClearOnly] = useState(false);
+    const [size, setSize] = useState<SizeFilter>('all');
+    const [sort, setSort] = useState<ImageSort>('newest');
+    const [retry, setRetry] = useState(0);
+    const privacy: PrivacyFilter = warningsOnly ? 'warnings' : clearOnly ? 'clear' : 'all';
+    const [skip, setSkip] = useState(0);
     const limit = 10;
 
-    // Fetch images whenever 'warningsOnly' or 'skip' changes
+    const resetFilters = () => {
+        setSearch('');
+        setWarningsOnly(false);
+        setClearOnly(false);
+        setSize('all');
+        setSort('newest');
+        setSkip(0);
+        setRetry((n) => n + 1);
+    };
+
+    // Both endpoints receive the same criteria. Cancel outdated requests.
     useEffect(() => {
-    setLoading(true);
-    fetch(`/api/images?warningsOnly=${warningsOnly}&limit=${limit}&skip=${skip}`)
-        .then((res) => {
-            if (!res.ok) throw new Error('Failed to fetch image records.');
-            return res.json();
-        })
-        .then((data) => {
-            setImages(data);
-            setLoading(false);
-        })
-        .catch((err) => {
-            console.error(err);
-            setError('Could not load image metadata.');
-            setLoading(false);
-        });
-    }, [warningsOnly, skip, customFields]);
+        if (clearingCustomFromAll || strippingAllFromFiles) {
+            setLoading(true);
+            return;
+        }
+        const controller = new AbortController();
+        setLoading(true);
+        setError(null);
+        const params = imageSearchParams({ search, privacy, size, sort });
+        const pageParams = new URLSearchParams(params);
+        pageParams.set('limit', String(limit));
+        pageParams.set('skip', String(skip));
+        const timer = window.setTimeout(async () => {
+            try {
+                const [listRes, countRes] = await Promise.all([
+                    fetch(`/api/images?${pageParams}`, { signal: controller.signal }),
+                    fetch(`/api/images/count?${params}`, { signal: controller.signal }),
+                ]);
+                if (!listRes.ok || !countRes.ok) throw new Error('Failed to load search results.');
+                const [list, totals] = await Promise.all([listRes.json(), countRes.json()]);
+                if (controller.signal.aborted) return;
+                if (skip > 0 && skip >= totals.count) {
+                    setSkip(Math.max(0, Math.floor((totals.count - 1) / limit) * limit));
+                    return;
+                }
+                setImages(list);
+                setCount(totals.count);
+                setLoading(false);
+            } catch (err) {
+                if (controller.signal.aborted) return;
+                console.error(err);
+                setImages([]);
+                setCount(0);
+                setError('Could not load image metadata. Please try again.');
+                setLoading(false);
+            }
+        }, 200);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [search, privacy, size, sort, skip, customFields, retry, clearingCustomFromAll, strippingAllFromFiles]);
 
     const DEFAULT_WATCHLIST_FIELDS = [
         'DateTime', 'DateTimeOriginal', 'DateTimeDigitized',
@@ -84,7 +124,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
 
     const handleAddField = async () => {
         const trimmed = newFieldInput.trim();
-        if (!trimmed) return;
+        if (!trimmed || isSaving || clearingCustomFromAll || strippingAllFromFiles) return;
         if (customFields.some((f) => f.toLowerCase() === trimmed.toLowerCase())) {
         setNewFieldInput('');
         return;
@@ -98,20 +138,20 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
     };
 
     const handleClearCustomTags = async () => {
-            if (customFields.length === 0 || isSaving || clearingCustomFromAll) return;
+            if (customFields.length === 0 || isSaving || clearingCustomFromAll || strippingAllFromFiles) return;
             await saveCustomFieldsToDb([]);
     };
 
     const handleRemoveCustomTagsFromAllFiles = async () => {
-        if (customFields.length === 0 || clearingCustomFromAll) return;
+        if (customFields.length === 0 || clearingCustomFromAll || strippingAllFromFiles || isSaving) return;
 
         const confirmed = window.confirm(
-            `Remove custom watchlisted metadata (${customFields.join(', ')}) from all stored images?`
+            `Remove custom watchlisted metadata (${customFields.join(', ')}) from all stored images? Search filters do not limit this operation.`
         );
         if (!confirmed) return;
 
         setClearingCustomFromAll(true);
-        setError(null);
+        setBatchError(null);
 
         try {
             const res = await fetch('/api/images/metadata/clear-custom', {
@@ -122,17 +162,10 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
             throw new Error(data.error || 'Failed to remove custom metadata from all files.');
             }
 
-            const listRes = await fetch(
-            `/api/images?warningsOnly=${warningsOnly}&limit=${limit}&skip=${skip}`
-            );
-            if (listRes.ok) {
-            const updatedImages = await listRes.json();
-            setImages(updatedImages);
-            }
-            await refreshCount();
+            // The search effect refreshes both list and count when the operation finishes.
         } catch (err) {
             console.error(err);
-            setError(
+            setBatchError(
             err instanceof Error
                 ? err.message
                 : 'Failed to remove custom metadata from all files.'
@@ -146,12 +179,12 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
         if (strippingAllFromFiles || clearingCustomFromAll || isSaving) return;
 
         const confirmed = window.confirm(
-            'Strip detected metadata from ALL stored images? This modifies stored image files in the database.'
+            'Strip detected metadata from ALL stored images? This modifies stored image files in the database regardless of search filters.'
         );
         if (!confirmed) return;
 
         setStrippingAllFromFiles(true);
-        setError(null);
+        setBatchError(null);
 
         try {
             const res = await fetch('/api/images/metadata/strip-all', {
@@ -162,17 +195,10 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
             throw new Error(data.error || 'Failed to strip metadata from all files.');
             }
 
-            const listRes = await fetch(
-            `/api/images?warningsOnly=${warningsOnly}&limit=${limit}&skip=${skip}`
-            );
-            if (listRes.ok) {
-            const updatedImages = await listRes.json();
-            setImages(updatedImages);
-            }
-            await refreshCount();
+            // The search effect refreshes both list and count when the operation finishes.
         } catch (err) {
             console.error(err);
-            setError(
+            setBatchError(
             err instanceof Error
                 ? err.message
                 : 'Failed to strip metadata from all files.'
@@ -181,15 +207,6 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
             setStrippingAllFromFiles(false);
         }
     }; 
-
-    useEffect(() => {
-        if (!countLoading && count > 0 && skip >= count) {
-            const lastPageSkip = Math.floor((count - 1) / limit) * limit;
-            setSkip(lastPageSkip);
-        } else if (!countLoading && count === 0 && skip !== 0) {
-            setSkip(0);
-        }
-    }, [count, countLoading, skip, limit]);
 
     return (
         <div>
@@ -209,31 +226,11 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     </button>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', maxWidth: '160px', textAlign: 'left', margin: '50px 0', border: '1px solid #555' }}>
-                    <fieldset style={{ border: 'none' }}>
-                        <legend style={{ color: '#ccc'}}>Filter Options</legend>
-                        <label style={{ display: 'flex', alignItems: 'flex-start', cursor: 'pointer' }}>
-                            <input
-                                type="checkbox"
-                                checked={warningsOnly}
-                                onChange={(e) => {
-                                    setWarningsOnly(e.target.checked);
-                                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                                }}
-                                style={{ flexShrink: '0', margin: '8px 8px 0 8px', cursor: 'pointer' }}
-                            />
-                            <span>
-                                Display only warnings
-                            </span>
-                        </label>
-                    </fieldset>
-                </div>
-
                 {/* 10 items per page */}
                     <div style={{ display: 'flex', flexDirection:'column', gap: '15px', alignItems: 'center', position: 'fixed', marginLeft: '20px', bottom: '60px' }}>
                         <button
                         onClick={() => setSkip((prev) => Math.max(prev - limit, 0))}
-                        disabled={skip === 0 || loading}
+                        disabled={skip === 0 || loading || !!error}
                         style={{
                             padding: '8px 16px',
                             cursor: skip === 0 ? 'not-allowed' : 'pointer',
@@ -247,17 +244,17 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                         </button>
 
                         <span style={{ color: '#aaa' }}>
-                        Files {skip + 1} - {skip + images.length} / {countLoading ? '...' : count}
+                        {loading ? 'Loading...' : error ? 'Results unavailable' : count === 0 ? 'Files 0 - 0 / 0' : `Files ${skip + 1} - ${skip + images.length} / ${count}`}
                         </span>
 
                         <button
                         onClick={() => setSkip((prev) => prev + limit)}
-                        disabled={images.length < limit || loading}
+                        disabled={skip + images.length >= count || loading || !!error}
                         style={{
                             padding: '8px 26px',
-                            cursor: images.length < limit ? 'not-allowed' : 'pointer',
-                            background: images.length < limit ? '#222' : '#333',
-                            color: images.length < limit ? '#666' : '#fff',
+                            cursor: skip + images.length >= count ? 'not-allowed' : 'pointer',
+                            background: skip + images.length >= count ? '#222' : '#333',
+                            color: skip + images.length >= count ? '#666' : '#fff',
                             border: '1px solid #555',
                             borderRadius: '4px',
                         }}
@@ -267,7 +264,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     </div>
             </div>
             
-            <div style={{ textAlign: 'center', padding: '50px 0 0 200px', color: 'white' }}>
+            <div className="navigation-content">
 
                 <h1>Navigation</h1>
 
@@ -282,58 +279,59 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     
                 </section>
 
-                <button
-                    type="button"
-                    onClick={handleStripDetectedMetadataFromAllFiles}
-                    disabled={
-                        strippingAllFromFiles ||
-                        clearingCustomFromAll ||
-                        isSaving ||
-                        loading ||
-                        count === 0
-                    }
-                    style={{ padding: '8px 14px', 
-                            cursor: 'pointer',
-                            borderRadius: '8px',
-                            backgroundColor: '#850000',
-                            position: 'relative', 
-                            float: 'right',
-                            marginRight: '20px',
-                            marginTop: '-14px'}}
-                >
-                    {strippingAllFromFiles
-                        ? 'Stripping ALL Detected Metadata...'
-                        : 'Strip Detected Metadata From ALL Files'}
-                </button>
-
-                <section
-                    style={{
-                    marginTop: '30px',
-                    padding: '20px',
-                    border: '1px solid #333',
-                    borderRadius: '8px',
-                    background: '#1e1e1e',
-                    textAlign: 'left',
-                    }}
-                >
-                    <div style={{display: 'flex', flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <h3 style={{ marginTop: 0}}>Customize Metadata Warnings</h3>
-                        <button
-                            type="button"
-                            onClick={handleRemoveCustomTagsFromAllFiles}
-                            disabled={customFields.length === 0 || clearingCustomFromAll || isSaving}
-                            style={{ padding: '8px 14px', cursor: 'pointer', borderRadius: '8px', border: '1px solid #444', height:'40px' }}
-                        >
-                        {clearingCustomFromAll
-                            ? 'Removing Custom Tags From ALL Files...'
-                            : 'Remove Custom Tags From ALL Files'}
-                        </button>
+                <section aria-label="Search and filter images" className="navigation-panel">
+                    <h3>Search and filter images</h3>
+                    <div style={{ display: 'grid', gap: '12px' }}>
+                        <label style={{ display: 'grid', gap: '4px' }}>
+                            Filename search
+                            <input type="search" maxLength={255} placeholder="Search by filename..." value={search}
+                                onChange={(e) => { setSearch(e.target.value); setSkip(0); }}
+                                style={{ padding: '8px', minWidth: 0 }} />
+                        </label>
+                        <div className="navigation-filter-grid">
+                            <label style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
+                                Privacy status
+                                <select value={privacy} onChange={(e) => {
+                                    setWarningsOnly(e.target.value === 'warnings');
+                                    setClearOnly(e.target.value === 'clear');
+                                    setSkip(0);
+                                }} style={{ padding: '8px', minWidth: 0, width: '100%' }}>
+                                    <option value="all">All images</option>
+                                    <option value="warnings">Warnings detected</option>
+                                    <option value="clear">No matching warnings</option>
+                                </select>
+                            </label>
+                            <label style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
+                                File size
+                                <select value={size} onChange={(e) => { setSize(e.target.value as SizeFilter); setSkip(0); }} style={{ padding: '8px', minWidth: 0, width: '100%' }}>
+                                    <option value="all">All sizes</option>
+                                    <option value="small">Under 1 MiB</option>
+                                    <option value="medium">1 to under 3 MiB</option>
+                                    <option value="large">3 MiB and above</option>
+                                </select>
+                            </label>
+                            <label style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
+                                Sort by
+                                <select value={sort} onChange={(e) => { setSort(e.target.value as ImageSort); setSkip(0); }} style={{ padding: '8px', minWidth: 0, width: '100%' }}>
+                                    <option value="newest">Newest first</option>
+                                    <option value="oldest">Oldest first</option>
+                                    <option value="name">Filename A–Z</option>
+                                    <option value="largest">Largest first</option>
+                                    <option value="smallest">Smallest first</option>
+                                </select>
+                            </label>
+                        </div>
+                        <button type="button" onClick={resetFilters} style={{ justifySelf: 'start', padding: '8px 14px' }}>Reset search and filters</button>
                     </div>
+                </section>
+
+                <section className="navigation-panel" aria-label="Customize metadata warnings">
+                    <h3>Customize Metadata Warnings</h3>
                     <p style={{ color: '#aaa', fontSize: '14px' }}>
-                    Add metadata tags to flag during inspection (e.g., <code>GPSLatitude</code>, <code>LensSerialNumber</code>, <code>Artist</code>).
+                    Add metadata tag names (not filenames) to flag during inspection (e.g., <code>GPSLatitude</code>, <code>LensSerialNumber</code>, <code>Artist</code>).
                     </p>
 
-                    <div style={{ display: 'flex', gap: '10px', marginBottom: '15px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', margin: '12px 0' }}>
                     <input
                         type="text"
                         value={newFieldInput}
@@ -346,7 +344,8 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                         }
                         }}
                         style={{
-                        flex: 1,
+                        flex: '1 1 180px',
+                        minWidth: 0,
                         padding: '8px 12px',
                         borderRadius: '6px',
                         border: '1px solid #444',
@@ -357,7 +356,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     <button
                         type="button"
                         onClick={handleAddField}
-                        disabled={isSaving}
+                        disabled={isSaving || clearingCustomFromAll || strippingAllFromFiles}
                         style={{ padding: '8px 16px', cursor: 'pointer' }}
                     >
                         {isSaving ? 'Saving...' : 'Add'}
@@ -389,7 +388,7 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                             <button
                             type="button"
                             onClick={() => handleRemoveField(field)}
-                            disabled={isSaving}
+                            disabled={isSaving || clearingCustomFromAll || strippingAllFromFiles}
                             aria-label={`Remove ${field}`}
                             style={{
                                 background: 'none',
@@ -407,33 +406,55 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     </div>
                     )}
 
-                    <button
-                        type="button"
-                        onClick={handleClearCustomTags}
-                        disabled={customFields.length === 0 || isSaving || clearingCustomFromAll}
-                        style={{ padding: '8px 14px', cursor: 'pointer', float: 'right', position: 'relative', top: '20px' }}
-                    >
-                        Clear Custom Tags
-                    </button>
+                    <div className="navigation-panel-actions">
+                        <button
+                            type="button"
+                            onClick={handleClearCustomTags}
+                            disabled={customFields.length === 0 || isSaving || clearingCustomFromAll || strippingAllFromFiles}
+                            style={{ padding: '8px 14px', cursor: 'pointer' }}
+                        >
+                            Clear Custom Tags
+                        </button>
+                    </div>
                 </section>
-                
-                <section style={{
-                    marginRight: '200px',
-                    marginTop: '20px',
-                    textAlign: 'left'
-                }}>
-                    
-                    <p>Showing recent files stored in database:</p>
 
-                    {loading && <p>Loading scan results...</p>}
-                    {error && <p style={{ color: '#ff6b6b' }}>{error}</p>}
+                <section className="navigation-panel navigation-batch-panel" aria-label="Batch metadata actions">
+                    <h3>Batch metadata actions</h3>
+                    <p className="navigation-batch-note">These actions modify all stored images, including images hidden by search filters.</p>
+                    <div className="navigation-batch-buttons">
+                        <button
+                            type="button"
+                            onClick={handleStripDetectedMetadataFromAllFiles}
+                            disabled={strippingAllFromFiles || clearingCustomFromAll || isSaving || loading}
+                            className="navigation-danger-button"
+                        >
+                            {strippingAllFromFiles
+                                ? 'Stripping ALL Detected Metadata...'
+                                : 'Strip Detected Metadata From ALL Files'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleRemoveCustomTagsFromAllFiles}
+                            disabled={customFields.length === 0 || clearingCustomFromAll || strippingAllFromFiles || isSaving}
+                            className="navigation-danger-button"
+                        >
+                            {clearingCustomFromAll
+                                ? 'Removing Custom Tags From ALL Files...'
+                                : 'Remove Custom Tags From ALL Files'}
+                        </button>
+                    </div>
+                    {batchError && <p role="alert" style={{ color: '#ff6b6b' }}>{batchError} <button type="button" onClick={() => setBatchError(null)}>Dismiss</button></p>}
+                </section>
 
+                <section className="navigation-results" aria-label="Matching images">
+                    <p role="status">{loading ? 'Loading scan results...' : error ? 'Results unavailable' : `${count} matching ${count === 1 ? 'image' : 'images'} in database`}</p>
+                    {error && <p role="alert" style={{ color: '#ff6b6b' }}>{error} <button type="button" onClick={() => setRetry((n) => n + 1)}>Retry</button></p>}
                     {!loading && !error && images.length === 0 && (
-                        <p>No images found in database. Try dropping an image on the upload page first or removing filters!</p>
+                        <p className="navigation-empty">No matching images. Try another filename, reset the filters, or upload a JPEG on the Home page.</p>
                     )}
 
                     <div style={{ display: 'grid', gap: '15px', marginTop: '20px' }}>
-                        {images.map((img) => {
+                        {!loading && !error && images.map((img) => {
                         const hasLocation = img.location; //&& img.location.latitude && img.location.longitude;
                         const hasCameraInfo = img.metadata && (img.metadata.make || img.metadata.model);
                         // hasWarnings check expands as we get through more metadata fields
@@ -452,8 +473,8 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                                 }}
                                 >
 
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                    <h3 style={{ margin: '0 0 10px 0' }}>{img.originalName}</h3>
+                                <div className="navigation-result-heading">
+                                    <h3>{img.originalName}</h3>
 
                                     <button
                                         onClick={() => {
