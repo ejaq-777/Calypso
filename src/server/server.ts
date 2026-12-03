@@ -25,10 +25,6 @@ mongoose
   .then(() => console.log(`[Calypso Server] Connected to local MongoDB at ${MONGO_URI}`))
   .catch((err) => console.error('[Calypso Server] MongoDB connection error:', err));
 
-app.listen(PORT, () => {
-  console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
-});
-
 // POST Image upload and metadata extraction route
 app.post('/api/images/upload', upload.single('image'), async (req: Request, res: Response) => {
   let tempFilePath: string | null = null;
@@ -171,4 +167,8 @@ app.get('/api/images/file/:id', async (req: Request, res: Response) => {
     console.error('Error retrieving image binary:', error);
     res.status(500).json({ error: 'Failed to retrieve image.' });
   }
+});
+
+app.listen(PORT, () => {
+  console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
 });
