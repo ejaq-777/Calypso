@@ -377,6 +377,196 @@ app.put('/api/settings/warnings', async (req: Request, res: Response) => {
   }
 });
 
+/* ------------------------ Navigation Page Bulk Metadata Removal ----------------------------*/
+const SAFE_TAG_NAME_REGEX = /^[A-Za-z0-9_:-]+$/; // ensure names are used by EXIFTool
+
+function sanitizeTagNames(rawFields: unknown): string[] {
+  if (!Array.isArray(rawFields)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+
+  for (const item of rawFields) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || !SAFE_TAG_NAME_REGEX.test(trimmed)) continue;
+    const lower = trimmed.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      cleaned.push(trimmed);
+    }
+  }
+  return cleaned;
+}
+
+// MOST of the read-only keys that I can find
+const NON_REMOVABLE_READ_KEYS = new Set([
+  'SourceFile',
+  'errors',
+  'warning',
+  'ExifToolVersion',
+  'FileName',
+  'Directory',
+  'FileSize',
+  'FileModifyDate',
+  'FileAccessDate',
+  'FileInodeChangeDate',
+  'FilePermissions',
+  'FileType',
+  'FileTypeExtension',
+  'MIMEType',
+  'ImageWidth',
+  'ImageHeight',
+  'EncodingProcess',
+  'BitsPerSample',
+  'ColorComponents',
+  'YCbCrSubSampling',
+  'Orientation',
+]);
+
+function buildNormalizedMetadata(updatedTags: Record<string, any>): Record<string, any> {
+  return {
+    ...updatedTags,
+    make: updatedTags.Make,
+    model: updatedTags.Model,
+    dateTimeOriginal: updatedTags.DateTimeOriginal?.toString(),
+    iso: updatedTags.ISO,
+    exposureTime: updatedTags.ExposureTime,
+    fNumber: updatedTags.FNumber,
+  };
+}
+
+function buildLocationFromTags(updatedTags: Record<string, any>) {
+  if (
+    updatedTags.GPSLatitude != null &&
+    updatedTags.GPSLongitude != null &&
+    Number.isFinite(Number(updatedTags.GPSLatitude)) &&
+    Number.isFinite(Number(updatedTags.GPSLongitude))
+  ) {
+    return {
+      latitude: Number(updatedTags.GPSLatitude),
+      longitude: Number(updatedTags.GPSLongitude),
+      altitude: updatedTags.GPSAltitude,
+    };
+  }
+  return undefined;
+}
+
+async function applyMetadataRemoval(
+  image: any,
+  selectFieldsToRemove: (detectedTags: Record<string, any>) => string[]
+) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calypso-'));
+  try {
+    const tempPath = path.join(tempDir, 'image.jpg');
+    fs.writeFileSync(tempPath, image.data);
+
+    const detectedTags = await exiftool.read(tempPath);
+    const fieldsToRemove = selectFieldsToRemove(detectedTags);
+
+    if (fieldsToRemove.length > 0) {
+      const tagsToRemove = Object.fromEntries(
+        fieldsToRemove.map((field) => [field, null])
+      );
+      await exiftool.write(tempPath, tagsToRemove, ['-overwrite_original']);
+    }
+
+    const updatedTags = await exiftool.read(tempPath);
+    const updatedBuffer = fs.readFileSync(tempPath);
+
+    const nextMetadata: Record<string, any> = buildNormalizedMetadata(updatedTags);
+    const lowerRemoved = new Set(fieldsToRemove.map((f) => f.toLowerCase()));
+    for (const key of Object.keys(nextMetadata)) {
+      if (lowerRemoved.has(key.toLowerCase())) {
+        delete nextMetadata[key];
+      }
+    }
+
+    image.data = updatedBuffer;
+    image.fileSize = updatedBuffer.length;
+    image.metadata = nextMetadata;
+    image.location = buildLocationFromTags(updatedTags);
+
+    image.markModified('metadata');
+    image.markModified('location');
+    await image.save();
+
+    return updatedTags;
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+// Remove custom tags
+const removeMetadataFieldsFromDoc = (image: any, fields: string[]) =>
+  applyMetadataRemoval(image, () => fields);
+
+// Remove all detected writable tags except read-only keys
+const stripDetectedMetadataFromDoc = (image: any) =>
+  applyMetadataRemoval(image, (detectedTags) =>
+    Object.entries(detectedTags)
+      .filter(
+        ([key, value]) =>
+          !NON_REMOVABLE_READ_KEYS.has(key) && value !== undefined && value !== null
+      )
+      .map(([key]) => key)
+  );
+
+// POST remove all currently configured custom watchlist tags from all stored images
+app.post('/api/images/metadata/clear-custom', async (_req: Request, res: Response) => {
+  try {
+    const config = await getOrCreateConfig();
+    const targetFields = sanitizeTagNames(config.customFields);
+
+    if (targetFields.length === 0) {
+      return res.status(400).json({
+        error: 'No valid custom warning metadata tags configured.',
+      });
+    }
+
+    const images = await ImageModel.find({});
+    let processedCount = 0;
+
+    for (const image of images) {
+      await removeMetadataFieldsFromDoc(image, targetFields);
+      processedCount += 1;
+    }
+
+    return res.status(200).json({
+      message: `Removed custom metadata tags (${targetFields.join(', ')}) from ${processedCount} image(s).`,
+      removedFields: targetFields,
+      processedCount,
+    });
+  } catch (error) {
+    console.error('Bulk custom metadata removal failed:', error);
+    return res.status(500).json({
+      error: 'Failed to remove custom metadata tags from all files.',
+    });
+  }
+});
+
+// POST remove all writable tags from all stored images
+app.post('/api/images/metadata/strip-all', async (_req: Request, res: Response) => {
+  try {
+    const images = await ImageModel.find({});
+    let processedCount = 0;
+
+    for (const image of images) {
+      await stripDetectedMetadataFromDoc(image);
+      processedCount += 1;
+    }
+
+    return res.status(200).json({
+      message: `Stripped detected metadata from ${processedCount} image(s).`,
+      processedCount,
+    });
+  } catch (error) {
+    console.error('Bulk strip-all metadata failed:', error);
+    return res.status(500).json({
+      error: 'Failed to strip metadata from all files.',
+    });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
 });

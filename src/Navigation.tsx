@@ -6,9 +6,11 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
     const [images, setImages] = useState<ImageRecord[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
+    const [clearingCustomFromAll, setClearingCustomFromAll] = useState(false);
+    const [strippingAllFromFiles, setStrippingAllFromFiles] = useState(false);
 
     // Total images in MongoDB
-    const { count, loading: countLoading } = useImageCount(warningsOnly, customFields);
+    const { count, loading: countLoading, refreshCount } = useImageCount(warningsOnly, customFields);
 
     // MongoDB 10 images list
     const [skip, setSkip] = useState<number>(0);
@@ -80,29 +82,114 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
         }
     };
 
-  const handleAddField = async () => {
-    const trimmed = newFieldInput.trim();
-    if (!trimmed) return;
-    if (customFields.some((f) => f.toLowerCase() === trimmed.toLowerCase())) {
-      setNewFieldInput('');
-      return;
-    }
-    setNewFieldInput('');
-    await saveCustomFieldsToDb([...customFields, trimmed]);
-  };
+    const handleAddField = async () => {
+        const trimmed = newFieldInput.trim();
+        if (!trimmed) return;
+        if (customFields.some((f) => f.toLowerCase() === trimmed.toLowerCase())) {
+        setNewFieldInput('');
+        return;
+        }
+        setNewFieldInput('');
+        await saveCustomFieldsToDb([...customFields, trimmed]);
+    };
 
-  const handleRemoveField = async (target: string) => {
-    await saveCustomFieldsToDb(customFields.filter((f) => f !== target));
-  };
+    const handleRemoveField = async (target: string) => {
+        await saveCustomFieldsToDb(customFields.filter((f) => f !== target));
+    };
 
-  useEffect(() => {
-  if (!countLoading && count > 0 && skip >= count) {
-    const lastPageSkip = Math.floor((count - 1) / limit) * limit;
-    setSkip(lastPageSkip);
-  } else if (!countLoading && count === 0 && skip !== 0) {
-    setSkip(0);
-  }
-}, [count, countLoading, skip, limit]);
+    const handleClearCustomTags = async () => {
+            if (customFields.length === 0 || isSaving || clearingCustomFromAll) return;
+            await saveCustomFieldsToDb([]);
+    };
+
+    const handleRemoveCustomTagsFromAllFiles = async () => {
+        if (customFields.length === 0 || clearingCustomFromAll) return;
+
+        const confirmed = window.confirm(
+            `Remove custom watchlisted metadata (${customFields.join(', ')}) from all stored images?`
+        );
+        if (!confirmed) return;
+
+        setClearingCustomFromAll(true);
+        setError(null);
+
+        try {
+            const res = await fetch('/api/images/metadata/clear-custom', {
+            method: 'POST',
+            });
+            const data = await res.json();
+            if (!res.ok) {
+            throw new Error(data.error || 'Failed to remove custom metadata from all files.');
+            }
+
+            const listRes = await fetch(
+            `/api/images?warningsOnly=${warningsOnly}&limit=${limit}&skip=${skip}`
+            );
+            if (listRes.ok) {
+            const updatedImages = await listRes.json();
+            setImages(updatedImages);
+            }
+            await refreshCount();
+        } catch (err) {
+            console.error(err);
+            setError(
+            err instanceof Error
+                ? err.message
+                : 'Failed to remove custom metadata from all files.'
+            );
+        } finally {
+            setClearingCustomFromAll(false);
+        }
+    };
+
+    const handleStripDetectedMetadataFromAllFiles = async () => {
+        if (strippingAllFromFiles || clearingCustomFromAll || isSaving) return;
+
+        const confirmed = window.confirm(
+            'Strip detected metadata from ALL stored images? This modifies stored image files in the database.'
+        );
+        if (!confirmed) return;
+
+        setStrippingAllFromFiles(true);
+        setError(null);
+
+        try {
+            const res = await fetch('/api/images/metadata/strip-all', {
+            method: 'POST',
+            });
+            const data = await res.json();
+            if (!res.ok) {
+            throw new Error(data.error || 'Failed to strip metadata from all files.');
+            }
+
+            const listRes = await fetch(
+            `/api/images?warningsOnly=${warningsOnly}&limit=${limit}&skip=${skip}`
+            );
+            if (listRes.ok) {
+            const updatedImages = await listRes.json();
+            setImages(updatedImages);
+            }
+            await refreshCount();
+        } catch (err) {
+            console.error(err);
+            setError(
+            err instanceof Error
+                ? err.message
+                : 'Failed to strip metadata from all files.'
+            );
+        } finally {
+            setStrippingAllFromFiles(false);
+        }
+    }; 
+
+    useEffect(() => {
+        if (!countLoading && count > 0 && skip >= count) {
+            const lastPageSkip = Math.floor((count - 1) / limit) * limit;
+            setSkip(lastPageSkip);
+        } else if (!countLoading && count === 0 && skip !== 0) {
+            setSkip(0);
+        }
+    }, [count, countLoading, skip, limit]);
 
     return (
         <div>
@@ -179,10 +266,11 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                         </button>
                     </div>
             </div>
-
+            
             <div style={{ textAlign: 'center', padding: '50px 0 0 200px', color: 'white' }}>
 
                 <h1>Navigation</h1>
+
                 <p>Select a file to inspect:</p>
 
                 <section style={{
@@ -194,6 +282,30 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     
                 </section>
 
+                <button
+                    type="button"
+                    onClick={handleStripDetectedMetadataFromAllFiles}
+                    disabled={
+                        strippingAllFromFiles ||
+                        clearingCustomFromAll ||
+                        isSaving ||
+                        loading ||
+                        count === 0
+                    }
+                    style={{ padding: '8px 14px', 
+                            cursor: 'pointer',
+                            borderRadius: '8px',
+                            backgroundColor: '#850000',
+                            position: 'relative', 
+                            float: 'right',
+                            marginRight: '20px',
+                            marginTop: '-14px'}}
+                >
+                    {strippingAllFromFiles
+                        ? 'Stripping ALL Detected Metadata...'
+                        : 'Strip Detected Metadata From ALL Files'}
+                </button>
+
                 <section
                     style={{
                     marginTop: '30px',
@@ -204,7 +316,19 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     textAlign: 'left',
                     }}
                 >
-                    <h3 style={{ marginTop: 0 }}>Customize Metadata Warnings</h3>
+                    <div style={{display: 'flex', flexDirection: 'row', justifyContent: 'space-between' }}>
+                        <h3 style={{ marginTop: 0}}>Customize Metadata Warnings</h3>
+                        <button
+                            type="button"
+                            onClick={handleRemoveCustomTagsFromAllFiles}
+                            disabled={customFields.length === 0 || clearingCustomFromAll || isSaving}
+                            style={{ padding: '8px 14px', cursor: 'pointer', borderRadius: '8px', border: '1px solid #444', height:'40px' }}
+                        >
+                        {clearingCustomFromAll
+                            ? 'Removing Custom Tags From ALL Files...'
+                            : 'Remove Custom Tags From ALL Files'}
+                        </button>
+                    </div>
                     <p style={{ color: '#aaa', fontSize: '14px' }}>
                     Add metadata tags to flag during inspection (e.g., <code>GPSLatitude</code>, <code>LensSerialNumber</code>, <code>Artist</code>).
                     </p>
@@ -282,6 +406,15 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                         ))}
                     </div>
                     )}
+
+                    <button
+                        type="button"
+                        onClick={handleClearCustomTags}
+                        disabled={customFields.length === 0 || isSaving || clearingCustomFromAll}
+                        style={{ padding: '8px 14px', cursor: 'pointer', float: 'right', position: 'relative', top: '20px' }}
+                    >
+                        Clear Custom Tags
+                    </button>
                 </section>
                 
                 <section style={{
