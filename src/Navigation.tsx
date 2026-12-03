@@ -520,6 +520,20 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                                         >
                                         Inspect Image
                                     </button>
+                                    <button
+                                        onClick={() => {
+                                            const url = '/api/images/file/' + img._id + '?download=true';
+                                            const link = document.createElement('a');
+                                            link.href = url;
+                                            link.download = img.originalName;
+                                            document.body.appendChild(link);
+                                            link.click();
+                                            document.body.removeChild(link);
+                                        }}
+                                        style={{padding: '8px 16px', cursor: 'pointer', background: '#5e5e5e', color: '#fff', border: 'none', borderRadius: '4px' }}
+                                        >
+                                        Download
+                                    </button>
                                 </div>
                                 
                                 {hasCustomMatch ? (

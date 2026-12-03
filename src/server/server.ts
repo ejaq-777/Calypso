@@ -224,6 +224,9 @@ app.get('/api/images/file/:id', async (req: Request, res: Response) => {
     }
 
     res.setHeader('Content-Type', imageDoc.contentType);
+    if (req.query.download === 'true') {
+      res.attachment(imageDoc.originalName || imageDoc.filename);
+    }
     res.send(imageDoc.data);
   } catch (error) {
     console.error('Error retrieving image binary:', error);
