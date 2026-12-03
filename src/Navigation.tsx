@@ -279,40 +279,62 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                     
                 </section>
 
-                <section aria-label="Search and filter images" className="navigation-panel">
-                    <h3>Search and filter images</h3>
-                    <div style={{ display: 'grid', gap: '12px' }}>
-                        <label style={{ display: 'grid', gap: '4px' }}>
-                            Filename search
-                            <input type="search" maxLength={255} placeholder="Search by filename..." value={search}
+                <section aria-label="Search and filter images" className="navigation-panel navigation-search-panel">
+                    <div className="navigation-search-header">
+                        <h3>Search and filter images</h3>
+                        <button type="button" onClick={resetFilters} className="navigation-reset-button">
+                            Reset search and filters
+                        </button>
+                    </div>
+
+                    <div className="navigation-search-controls">
+                        <label className="navigation-search-field">
+                            <span>Filename search</span>
+                            <input
+                                type="search"
+                                maxLength={255}
+                                placeholder="Search by filename..."
+                                value={search}
                                 onChange={(e) => { setSearch(e.target.value); setSkip(0); }}
-                                style={{ padding: '8px', minWidth: 0 }} />
+                            />
                         </label>
+
                         <div className="navigation-filter-grid">
-                            <label style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
-                                Privacy status
-                                <select value={privacy} onChange={(e) => {
-                                    setWarningsOnly(e.target.value === 'warnings');
-                                    setClearOnly(e.target.value === 'clear');
-                                    setSkip(0);
-                                }} style={{ padding: '8px', minWidth: 0, width: '100%' }}>
+                            <label className="navigation-filter-field">
+                                <span>Privacy status</span>
+                                <select
+                                    value={privacy}
+                                    onChange={(e) => {
+                                        setWarningsOnly(e.target.value === 'warnings');
+                                        setClearOnly(e.target.value === 'clear');
+                                        setSkip(0);
+                                    }}
+                                >
                                     <option value="all">All images</option>
                                     <option value="warnings">Warnings detected</option>
                                     <option value="clear">No matching warnings</option>
                                 </select>
                             </label>
-                            <label style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
-                                File size
-                                <select value={size} onChange={(e) => { setSize(e.target.value as SizeFilter); setSkip(0); }} style={{ padding: '8px', minWidth: 0, width: '100%' }}>
+
+                            <label className="navigation-filter-field">
+                                <span>File size</span>
+                                <select
+                                    value={size}
+                                    onChange={(e) => { setSize(e.target.value as SizeFilter); setSkip(0); }}
+                                >
                                     <option value="all">All sizes</option>
                                     <option value="small">Under 1 MiB</option>
                                     <option value="medium">1 to under 3 MiB</option>
                                     <option value="large">3 MiB and above</option>
                                 </select>
                             </label>
-                            <label style={{ display: 'grid', gap: '4px', minWidth: 0 }}>
-                                Sort by
-                                <select value={sort} onChange={(e) => { setSort(e.target.value as ImageSort); setSkip(0); }} style={{ padding: '8px', minWidth: 0, width: '100%' }}>
+
+                            <label className="navigation-filter-field">
+                                <span>Sort by</span>
+                                <select
+                                    value={sort}
+                                    onChange={(e) => { setSort(e.target.value as ImageSort); setSkip(0); }}
+                                >
                                     <option value="newest">Newest first</option>
                                     <option value="oldest">Oldest first</option>
                                     <option value="name">Filename A–Z</option>
@@ -321,130 +343,142 @@ export default function Navigation({ setCurrentView, warningsOnly, setWarningsOn
                                 </select>
                             </label>
                         </div>
-                        <button type="button" onClick={resetFilters} style={{ justifySelf: 'start', padding: '8px 14px' }}>Reset search and filters</button>
                     </div>
                 </section>
 
-                <section className="navigation-panel" aria-label="Customize metadata warnings">
-                    <h3>Customize Metadata Warnings</h3>
-                    <p style={{ color: '#aaa', fontSize: '14px' }}>
-                    Add metadata tag names (not filenames) to flag during inspection (e.g., <code>GPSLatitude</code>, <code>LensSerialNumber</code>, <code>Artist</code>).
-                    </p>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', margin: '12px 0' }}>
-                    <input
-                        type="text"
-                        value={newFieldInput}
-                        placeholder="Enter metadata tag..."
-                        onChange={(e) => setNewFieldInput(e.target.value)}
-                        onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleAddField();
-                        }
-                        }}
-                        style={{
-                        flex: '1 1 180px',
-                        minWidth: 0,
-                        padding: '8px 12px',
-                        borderRadius: '6px',
-                        border: '1px solid #444',
-                        background: '#111',
-                        color: 'white',
-                        }}
-                    />
-                    <button
-                        type="button"
-                        onClick={handleAddField}
-                        disabled={isSaving || clearingCustomFromAll || strippingAllFromFiles}
-                        style={{ padding: '8px 16px', cursor: 'pointer' }}
-                    >
-                        {isSaving ? 'Saving...' : 'Add'}
-                    </button>
-                    </div>
-
-                    {customFields.length === 0 ? (
-                    <p style={{ color: '#777', fontSize: '13px', margin: 0 }}>
-                        No custom metadata warnings configured yet.
-                    </p>
-                    ) : (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                        {customFields.map((field) => (
-                        <span
-                            key={field}
-                            style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            padding: '4px 10px',
-                            borderRadius: '16px',
-                            background: '#2d1f13',
-                            border: '1px solid #ffa94d',
-                            color: '#ffc078',
-                            fontSize: '13px',
-                            }}
-                        >
-                            {field}
-                            <button
-                            type="button"
-                            onClick={() => handleRemoveField(field)}
-                            disabled={isSaving || clearingCustomFromAll || strippingAllFromFiles}
-                            aria-label={`Remove ${field}`}
-                            style={{
-                                background: 'none',
-                                border: 'none',
-                                color: '#ffc078',
-                                cursor: 'pointer',
-                                padding: 0,
-                                fontWeight: 'bold',
-                            }}
-                            >
-                            ×
-                            </button>
+                <details className="navigation-panel navigation-collapsible">
+                    <summary className="navigation-summary">
+                        <span>Customize Metadata Warnings</span>
+                        <span className="navigation-summary-meta">
+                            {customFields.length === 0
+                                ? ' (None configured)'
+                                : ` (${customFields.length} custom ${customFields.length === 1 ? 'tag' : 'tags'})`}
                         </span>
-                        ))}
-                    </div>
-                    )}
+                    </summary>
+                    <div className="navigation-collapsible-body">
+                        <p style={{ color: '#aaa', fontSize: '14px' }}>
+                            Add metadata tag names (not filenames) to flag during inspection (e.g., <code>GPSLatitude</code>, <code>LensSerialNumber</code>, <code>Artist</code>).
+                        </p>
 
-                    <div className="navigation-panel-actions">
-                        <button
-                            type="button"
-                            onClick={handleClearCustomTags}
-                            disabled={customFields.length === 0 || isSaving || clearingCustomFromAll || strippingAllFromFiles}
-                            style={{ padding: '8px 14px', cursor: 'pointer' }}
-                        >
-                            Clear Custom Tags
-                        </button>
-                    </div>
-                </section>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', margin: '12px 0' }}>
+                            <input
+                                type="text"
+                                value={newFieldInput}
+                                placeholder="Enter metadata tag..."
+                                onChange={(e) => setNewFieldInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleAddField();
+                                    }
+                                }}
+                                style={{
+                                    flex: '1 1 180px',
+                                    minWidth: 0,
+                                    padding: '8px 12px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #444',
+                                    background: '#111',
+                                    color: 'white',
+                                }}
+                            />
+                            <button
+                                type="button"
+                                onClick={handleAddField}
+                                disabled={isSaving || clearingCustomFromAll || strippingAllFromFiles}
+                                style={{ padding: '8px 16px', cursor: 'pointer' }}
+                            >
+                                {isSaving ? 'Saving...' : 'Add'}
+                            </button>
+                        </div>
 
-                <section className="navigation-panel navigation-batch-panel" aria-label="Batch metadata actions">
-                    <h3>Batch metadata actions</h3>
-                    <p className="navigation-batch-note">These actions modify all stored images, including images hidden by search filters.</p>
-                    <div className="navigation-batch-buttons">
-                        <button
-                            type="button"
-                            onClick={handleStripDetectedMetadataFromAllFiles}
-                            disabled={strippingAllFromFiles || clearingCustomFromAll || isSaving || loading}
-                            className="navigation-danger-button"
-                        >
-                            {strippingAllFromFiles
-                                ? 'Stripping ALL Detected Metadata...'
-                                : 'Strip Detected Metadata From ALL Files'}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleRemoveCustomTagsFromAllFiles}
-                            disabled={customFields.length === 0 || clearingCustomFromAll || strippingAllFromFiles || isSaving}
-                            className="navigation-danger-button"
-                        >
-                            {clearingCustomFromAll
-                                ? 'Removing Custom Tags From ALL Files...'
-                                : 'Remove Custom Tags From ALL Files'}
-                        </button>
+                        {customFields.length === 0 ? (
+                            <p style={{ color: '#777', fontSize: '13px', margin: 0 }}>
+                                No custom metadata warnings configured yet.
+                            </p>
+                        ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                {customFields.map((field) => (
+                                    <span
+                                        key={field}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '8px',
+                                            padding: '4px 10px',
+                                            borderRadius: '16px',
+                                            background: '#2d1f13',
+                                            border: '1px solid #ffa94d',
+                                            color: '#ffc078',
+                                            fontSize: '13px',
+                                        }}
+                                    >
+                                        {field}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRemoveField(field)}
+                                            disabled={isSaving || clearingCustomFromAll || strippingAllFromFiles}
+                                            aria-label={`Remove ${field}`}
+                                            style={{
+                                                background: 'none',
+                                                border: 'none',
+                                                color: '#ffc078',
+                                                cursor: 'pointer',
+                                                padding: 0,
+                                                fontWeight: 'bold',
+                                            }}
+                                        >
+                                            ×
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="navigation-panel-actions">
+                            <button
+                                type="button"
+                                onClick={handleClearCustomTags}
+                                disabled={customFields.length === 0 || isSaving || clearingCustomFromAll || strippingAllFromFiles}
+                                style={{ padding: '8px 14px', cursor: 'pointer' }}
+                            >
+                                Clear Custom Tags
+                            </button>
+                        </div>
                     </div>
-                    {batchError && <p role="alert" style={{ color: '#ff6b6b' }}>{batchError} <button type="button" onClick={() => setBatchError(null)}>Dismiss</button></p>}
-                </section>
+                </details>
+
+                <details className="navigation-panel navigation-batch-panel navigation-collapsible">
+                    <summary className="navigation-summary">
+                        <span>Batch metadata actions</span>
+                    </summary>
+                    <div className="navigation-collapsible-body">
+                        <p className="navigation-batch-note">These actions modify all stored images, including images hidden by search filters.</p>
+                        <div className="navigation-batch-buttons">
+                            <button
+                                type="button"
+                                onClick={handleStripDetectedMetadataFromAllFiles}
+                                disabled={strippingAllFromFiles || clearingCustomFromAll || isSaving || loading}
+                                className="navigation-danger-button"
+                            >
+                                {strippingAllFromFiles
+                                    ? 'Stripping ALL Detected Metadata...'
+                                    : 'Strip Detected Metadata From ALL Files'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleRemoveCustomTagsFromAllFiles}
+                                disabled={customFields.length === 0 || clearingCustomFromAll || strippingAllFromFiles || isSaving}
+                                className="navigation-danger-button"
+                            >
+                                {clearingCustomFromAll
+                                    ? 'Removing Custom Tags From ALL Files...'
+                                    : 'Remove Custom Tags From ALL Files'}
+                            </button>
+                        </div>
+                        {batchError && <p role="alert" style={{ color: '#ff6b6b' }}>{batchError} <button type="button" onClick={() => setBatchError(null)}>Dismiss</button></p>}
+                    </div>
+                </details>
 
                 <section className="navigation-results" aria-label="Matching images">
                     <p role="status">{loading ? 'Loading scan results...' : error ? 'Results unavailable' : `${count} matching ${count === 1 ? 'image' : 'images'} in database`}</p>
