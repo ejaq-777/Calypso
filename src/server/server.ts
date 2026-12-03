@@ -25,10 +25,6 @@ mongoose
   .then(() => console.log(`[Calypso Server] Connected to local MongoDB at ${MONGO_URI}`))
   .catch((err) => console.error('[Calypso Server] MongoDB connection error:', err));
 
-app.listen(PORT, () => {
-  console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
-});
-
 // POST Image upload and metadata extraction route
 app.post('/api/images/upload', upload.single('image'), async (req: Request, res: Response) => {
   let tempFilePath: string | null = null;
@@ -284,4 +280,7 @@ app.patch('/api/images/:id/metadata', async (req: Request, res: Response) => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   }
+
+app.listen(PORT, () => {
+  console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
 });
