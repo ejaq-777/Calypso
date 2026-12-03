@@ -1,6 +1,6 @@
 // src/Warnings.tsx
-import { type PageProps } from './types';
-
+import { useState } from 'react';
+import { type PageProps, type ImageRecord } from './types';
 // Metadata fields that may expose sensitive information
 const SENSITIVE_METADATA_FIELDS = {
   timestamp: [
@@ -28,7 +28,73 @@ const SENSITIVE_METADATA_FIELDS = {
   ],
 };
 
-export default function Warnings({ setCurrentView, selectedImage }: PageProps) {
+const REMOVABLE_FIELDS = [
+  'GPSLatitude', 'GPSLongitude', 'GPSAltitude',
+  'GPSLatitudeRef', 'GPSLongitudeRef', 'GPSAltitudeRef',
+  'DateTimeOriginal', 'CreateDate', 'ModifyDate',
+  'Make', 'Model', 'Software', 'LensModel',
+  'BodySerialNumber', 'SerialNumber',
+  'Artist', 'Copyright', 'OwnerName',
+  'CameraOwnerName', 'UserComment',
+  'ISO', 'ExposureTime', 'FNumber'
+];
+
+export default function Warnings({
+  setCurrentView,
+  selectedImage,
+  setSelectedImage
+}: PageProps) {
+  const [selectedFields, setSelectedFields] = useState<string[]>([]);
+  const [removing, setRemoving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const toggleField = (field: string) => {
+    setSelectedFields(previous =>
+      previous.includes(field)
+        ? previous.filter(item => item !== field)
+        : [...previous, field]
+    );
+  };
+
+  const removeSelectedMetadata = async () => {
+    if (!selectedImage || selectedFields.length === 0) return;
+
+    setRemoving(true);
+    setMessage('');
+    setError('');
+
+    try {
+      const response = await fetch(
+        `/api/images/${selectedImage._id}/metadata`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            fields: selectedFields
+          })
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Metadata removal failed.');
+      }
+
+      setSelectedImage(result as ImageRecord);
+      setSelectedFields([]);
+      setMessage('Selected metadata removed successfully.');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Something went wrong.'
+      );
+    } finally {
+      setRemoving(false);
+    }
+  };
   // Extract metadata from the selected image
   const metadata = selectedImage?.metadata || {};
 
@@ -211,7 +277,67 @@ export default function Warnings({ setCurrentView, selectedImage }: PageProps) {
               </small>
             </div>
           </section>
+          <section style={{ margin: '30px 0 0 200px' }}>
+  <h2>Selective Metadata Removal</h2>
 
+  <p style={{ color: '#aaa' }}>
+    Select the metadata you want to remove from this image.
+  </p>
+
+  <div style={{
+    border: '1px solid #555',
+    borderRadius: '8px',
+    padding: '20px',
+    background: '#1e1e1e',
+    textAlign: 'left'
+  }}>
+    {REMOVABLE_FIELDS.filter(
+      field => metadata[field] != null && metadata[field] !== ''
+    ).map(field => (
+      <label
+        key={field}
+        style={{
+          display: 'block',
+          marginBottom: '10px',
+          cursor: 'pointer'
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={selectedFields.includes(field)}
+          disabled={removing}
+          onChange={() => toggleField(field)}
+          style={{ marginRight: '10px' }}
+        />
+        {field}
+      </label>
+    ))}
+
+    {!REMOVABLE_FIELDS.some(
+      field => metadata[field] != null && metadata[field] !== ''
+    ) && (
+      <p>No supported removable metadata found.</p>
+    )}
+
+    <button
+      onClick={removeSelectedMetadata}
+      disabled={removing || selectedFields.length === 0}
+      style={{ marginTop: '15px', padding: '10px 16px' }}
+    >
+      {removing
+        ? 'Removing...'
+        : `Remove Selected Metadata (${selectedFields.length})`}
+    </button>
+
+    {message && (
+      <p style={{ color: '#51cf66' }}>{message}</p>
+    )}
+
+    {error && (
+      <p style={{ color: '#ff6b6b' }}>{error}</p>
+    )}
+  </div>
+</section>
           {/* Full Metadata */}
           <section style={{ margin: '50px 0 0 200px' }}>
             <h2 style={{ borderBottom: '2px solid #555', paddingBottom: '8px' }}>

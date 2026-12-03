@@ -168,6 +168,118 @@ app.get('/api/images/file/:id', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'Failed to retrieve image.' });
   }
 });
+// Remove selected metadata from a stored JPEG
+app.patch('/api/images/:id/metadata', async (req: Request, res: Response) => {
+  let tempDir: string | undefined;
+
+  try {
+    const allowedFields = [
+      'GPSLatitude', 'GPSLongitude', 'GPSAltitude',
+      'GPSLatitudeRef', 'GPSLongitudeRef', 'GPSAltitudeRef',
+      'DateTimeOriginal', 'CreateDate', 'ModifyDate',
+      'Make', 'Model', 'Software', 'LensModel',
+      'BodySerialNumber', 'SerialNumber',
+      'Artist', 'Copyright', 'OwnerName',
+      'CameraOwnerName', 'UserComment',
+      'ISO', 'ExposureTime', 'FNumber'
+    ];
+
+    const fields = req.body?.fields;
+
+    if (
+      !Array.isArray(fields) ||
+      fields.length === 0 ||
+      !fields.every(field => allowedFields.includes(field))
+    ) {
+      return res.status(400).json({
+        error: 'Select valid metadata fields to remove.'
+      });
+    }
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid image ID.' });
+    }
+
+    const image = await ImageModel.findById(req.params.id);
+
+    if (!image) {
+      return res.status(404).json({ error: 'Image not found.' });
+    }
+
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calypso-'));
+    const tempPath = path.join(tempDir, 'image.jpg');
+
+    fs.writeFileSync(tempPath, image.data);
+
+    const tagsToRemove = Object.fromEntries(
+      fields.map(field => [field, null])
+    );
+
+    await exiftool.write(tempPath, tagsToRemove, [
+      '-overwrite_original'
+    ]);
+
+    const updatedTags = await exiftool.read(tempPath);
+
+    const remainingFields = fields.filter(
+      field => Reflect.get(updatedTags, field) != null
+    );
+
+    if (remainingFields.length > 0) {
+      return res.status(422).json({
+        error: 'Some selected metadata could not be removed.',
+        remainingFields
+      });
+    }
+
+    const updatedBuffer = fs.readFileSync(tempPath);
+
+    image.data = updatedBuffer;
+    image.fileSize = updatedBuffer.length;
+
+    image.metadata = {
+      ...updatedTags,
+      make: updatedTags.Make,
+      model: updatedTags.Model,
+      dateTimeOriginal: updatedTags.DateTimeOriginal?.toString(),
+      iso: updatedTags.ISO,
+      exposureTime: updatedTags.ExposureTime,
+      fNumber: updatedTags.FNumber
+    };
+
+    image.location =
+  updatedTags.GPSLatitude != null &&
+  updatedTags.GPSLongitude != null &&
+  Number.isFinite(Number(updatedTags.GPSLatitude)) &&
+  Number.isFinite(Number(updatedTags.GPSLongitude))
+    ? {
+        latitude: Number(updatedTags.GPSLatitude),
+        longitude: Number(updatedTags.GPSLongitude),
+        altitude: updatedTags.GPSAltitude
+      }
+    : undefined;
+
+    image.markModified('metadata');
+    image.markModified('location');
+
+    await image.save();
+
+    const result = image.toObject();
+    Reflect.deleteProperty(result, 'data');
+
+    return res.status(200).json(result);
+
+  } catch (error) {
+    console.error('Metadata removal failed:', error);
+
+    return res.status(500).json({
+      error: 'Failed to remove selected metadata.'
+    });
+  } finally {
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  }
 
 app.listen(PORT, () => {
   console.log(`[Calypso Server] Running on http://localhost:${PORT}`);
