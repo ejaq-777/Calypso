@@ -1,4 +1,4 @@
-# Image Search and Filtering — Successful Results Sequence
+# Image Search and Filtering (Successful Results Sequence)
 
 ```mermaid
 sequenceDiagram
